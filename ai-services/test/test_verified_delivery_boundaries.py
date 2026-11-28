@@ -66,3 +66,24 @@ def test_fallback_may_name_the_product_explicitly_requested_by_customer():
     current = state('Tôi đang hỏi Aster, giá bao nhiêu?')
     answer = _contextual_safe_fallback(current, [catalog()], 'price_without_quote')
     assert 'Aster' in answer
+
+
+@pytest.mark.parametrize('parts,early', [
+    (['Dạ chị, ', 'em kiểm tra rồi.'], 'Dạ chị, '),
+    (['Dạ đúng rồi anh, ', 'để bảo mật thông tin, '], ''),
+    (['Dạ, để em kiểm tra. '], ''),
+])
+def test_only_short_address_opening_streams_and_fallback_stays_whole(parts, early):
+    async def run():
+        sink = AsyncMock(return_value=True)
+        stream = GuardedStream(sink, progressive=True)
+        current = state('Hoàn tiền thế nào?')
+        for part in parts:
+            await stream.feed(AIMessageChunk(content=part, id='draft'), current)
+        assert ''.join(call.args[0] for call in sink.await_args_list) == early
+        fallback = 'Dạ, em xin lỗi anh/chị vì hiện em chưa xác minh đủ thông tin để khẳng định chính xác.'
+        current['verified_answer'] = fallback
+        delivered = await stream.finish(fallback, current)
+        assert 'em xin lỗi anh/chị vì hiện em chưa xác minh đủ thông tin' in delivered
+        assert delivered.startswith(early)
+    asyncio.run(run())

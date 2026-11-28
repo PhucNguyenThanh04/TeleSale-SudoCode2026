@@ -13,9 +13,18 @@ _OPENING_BOUNDARY = re.compile(r'[.!?,](?=\s)\s*|\n+')
 _OPENING_CLAIM = re.compile(
     r'(?i)\d|@|\b(?:giá|tiền|đồng|triệu|nghìn|còn hàng|hết hàng|tồn|kho|khuyến mãi|ưu đãi|giảm|miễn phí|tặng|quà|'
     r'ship|giao|vận chuyển|bảo hành|đổi|trả|hoàn|chính sách|đơn|mã|size|màu|sku|chuyển khoản|cod|'
-    r'đã tạo|đã lên|đã đặt|đã gửi|đã cập nhật|xác nhận|cam kết|chắc chắn|chính hãng)\b')
+    r'đã tạo|đã lên|đã đặt|đã gửi|đã cập nhật|xác nhận|cam kết|chắc chắn|chính hãng|đúng|có|không|được|chưa)\b')
 _OPENING_PREAMBLE = re.compile(r'(?i)\b(?:chờ em|đợi em|để em|em đang|em sẽ|em kiểm tra|em tra)\b')
-_OPENING_UNITS = 2
+_OPENING_UNITS = 1
+_OPENING_ADDRESS = re.compile(r'(?i)\s*(?:dạ|vâng)\b[^.!?,\n]{0,30}?(?:[.!?,](?=\s)\s*|\n+)')
+
+
+def _address_opening(text: str) -> str:
+    match = _OPENING_ADDRESS.match(text)
+    if match is None or len(match.group().split()) > 5:
+        return ''
+    head = match.group()
+    return '' if _OPENING_CLAIM.search(head) or _OPENING_PREAMBLE.search(head) else head
 
 
 def internal_output(text):
@@ -81,7 +90,7 @@ class GuardedStream:
 
     def _opening_allowed(self, candidate: str, state) -> bool:
         cumulative = self.published + candidate
-        if (not candidate.strip() or internal_output(cumulative) or mask_pii(cumulative) != cumulative
+        if (_address_opening(candidate) != candidate or internal_output(cumulative) or mask_pii(cumulative) != cumulative
                 or _OPENING_CLAIM.search(cumulative) or _OPENING_PREAMBLE.search(cumulative)
                 or state.get('tool_failed')):
             return False
@@ -141,12 +150,7 @@ class GuardedStream:
             words = list(re.finditer(r'\S+', verified))
             tail = verified[words[len(self.published.split()) - 1].end():]
         else:
-            for _ in range(_OPENING_UNITS):
-                match = _OPENING_BOUNDARY.search(tail)
-                head = tail[:match.end()] if match else ''
-                if not head.strip() or _OPENING_CLAIM.search(head) or _OPENING_PREAMBLE.search(head):
-                    break
-                tail = tail[match.end():]
+            tail = verified[len(_address_opening(verified)):]
         tail = tail.lstrip()
         if tail and self.published.rstrip().endswith(',') and re.match(r'(?:Em|Mình|Dạ|Vâng)\b', tail):
             tail = tail[0].lower() + tail[1:]
