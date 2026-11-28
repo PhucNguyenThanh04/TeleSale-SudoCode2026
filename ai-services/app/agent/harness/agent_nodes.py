@@ -40,6 +40,36 @@ def _answer_text(message) -> str:
                    if isinstance(block, dict) and block.get("type") == "text").strip()
 
 
+_PREFETCH_INTENT = re.compile(r'(?i)\b(?:giá|bao nhiêu|còn hàng|hết hàng|tồn kho|khuyến mãi|ưu đãi|giảm giá|phí ship|phí vận chuyển)\b')
+_PREFETCH_SKIP = re.compile(r'(?i)\b(?:chốt|lên đơn|đặt hàng|đặt luôn|xác nhận đặt|mua|lấy|đổi size|đổi trả|hoàn tiền|đơn hàng)\b')
+
+
+async def _prefetch_commerce(business, state) -> None:
+    from app.mcp_servers.mcp_shared.commerce_entities import resolve_claim_skus
+    text = state.get('safe_text') or ''
+    if (state.get('tool_failed') or state.get('tool_calls') or not _PREFETCH_INTENT.search(text)
+            or _PREFETCH_SKIP.search(text)):
+        return
+    found = await business.invoke('catalog.search', {'query': text})
+    items = [item for item in (found.get('items') or []) if isinstance(item, dict) and item.get('sku')]
+    if not items or found.get('current_quote'):
+        return
+    search = {'name': 'catalog.search', 'result': {'items': items}}
+    parents = {item['sku']: item for item in items}
+    leaves = []
+    for sku in sorted(resolve_claim_skus(text, [search])):
+        parent = parents.get(sku)
+        if parent is not None and parent.get('variants'):
+            continue
+        leaves.append(sku)
+    if len(items) <= 2 and not any(item.get('variants') for item in items):
+        leaves = [item['sku'] for item in items]
+    if not 0 < len(leaves) <= 2 or state.get('tool_count', 0) + 2 * len(leaves) > business.max_tool_calls - 2:
+        return
+    await asyncio.gather(*(business.invoke(name, {'sku': sku}) for sku in leaves
+                           for name in ('pricing.get_quote', 'inventory.check')))
+
+
 def _budget_text(state) -> str:
     turns = [*(state.get('history') or []), *(state.get('customer_statements') or [])]
     return ' '.join(turn['customer'] for turn in turns
@@ -197,6 +227,7 @@ class AgentNodes(SessionNodes):
                 return mask_pii(_answer_text(finals[-1])) if finals else ''
 
             continuation = continue_agent
+            await _prefetch_commerce(business, state)
             context = prompt_context(state, self.prompt_history_turns)
             set_execution_phase("model_invocation", "initial")
             result = await invoke_agent(agent, {"messages": prompt_messages(context)},

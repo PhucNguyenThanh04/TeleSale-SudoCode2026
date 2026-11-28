@@ -3,16 +3,35 @@ from contextlib import aclosing
 import asyncio
 import re
 
-from app.agent.guardrails.checks import mask_pii
+from app.agent.guardrails.checks import check_answer, mask_pii
 
 
 active_stream = ContextVar('guarded_chat_stream', default=None)
 active_turn_progress = ContextVar('turn_progress', default=None)
 _INTERNAL = re.compile(r'<\/?(?:think|analysis|tool_call)|"(?:tool_calls|function_call)"', re.I)
+_OPENING_BOUNDARY = re.compile(r'[.!?,](?=\s)\s*|\n+')
+_OPENING_CLAIM = re.compile(
+    r'(?i)\d|@|\b(?:giá|tiền|đồng|triệu|nghìn|còn hàng|hết hàng|tồn|kho|khuyến mãi|ưu đãi|giảm|miễn phí|tặng|quà|'
+    r'ship|giao|vận chuyển|bảo hành|đổi|trả|hoàn|chính sách|đơn|mã|size|màu|sku|chuyển khoản|cod|'
+    r'đã tạo|đã lên|đã đặt|đã gửi|đã cập nhật|xác nhận|cam kết|chắc chắn|chính hãng)\b')
+_OPENING_PREAMBLE = re.compile(r'(?i)\b(?:chờ em|đợi em|để em|em đang|em sẽ|em kiểm tra|em tra)\b')
+_OPENING_UNITS = 2
 
 
 def internal_output(text):
     return text.lstrip().startswith(('{', '[', '<')) or bool(_INTERNAL.search(text))
+
+
+def _chunk_text(chunk) -> str:
+    if getattr(chunk, 'tool_calls', None) or getattr(chunk, 'tool_call_chunks', None):
+        return ''
+    content = getattr(chunk, 'content', None)
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return ''.join(block.get('text', '') for block in content
+                       if isinstance(block, dict) and block.get('type') == 'text')
+    return ''
 
 
 
@@ -27,6 +46,11 @@ class GuardedStream:
         self._disconnected = False
         self._sequence = 0
         self._finalized = False
+        self._buffer = ''
+        self._message_id = None
+        self._held = False
+        self._units = 0
+        self.prefix_only = True
 
     async def _enqueue(self, text):
         if self._disconnected:
@@ -55,8 +79,40 @@ class GuardedStream:
             if event['event'] != 'delta':
                 return
 
+    def _opening_allowed(self, candidate: str, state) -> bool:
+        cumulative = self.published + candidate
+        if (not candidate.strip() or internal_output(cumulative) or mask_pii(cumulative) != cumulative
+                or _OPENING_CLAIM.search(cumulative) or _OPENING_PREAMBLE.search(cumulative)
+                or state.get('tool_failed')):
+            return False
+        from app.mcp_servers.mcp_shared.commerce_evidence import build_commerce_evidence
+        _, reason = check_answer(cumulative.strip(), build_commerce_evidence(state), state.get('safe_text', ''))
+        return reason is None
+
     async def feed(self, chunk, state):
         self.state = state
+        if not self.progressive or self._held or self._disconnected or self._finalized:
+            return
+        if getattr(chunk, 'tool_calls', None) or getattr(chunk, 'tool_call_chunks', None):
+            self._buffer = ''
+            return
+        msg_id = getattr(chunk, 'id', None)
+        if msg_id is not None and msg_id != self._message_id:
+            self._buffer = ''
+            self._message_id = msg_id
+        self._buffer += _chunk_text(chunk)
+        while self._units < _OPENING_UNITS:
+            match = _OPENING_BOUNDARY.search(self._buffer)
+            if match is None:
+                return
+            candidate = self._buffer[:match.end()]
+            if not self._opening_allowed(candidate, state):
+                self._held = True
+                return
+            await self._append(candidate)
+            self._units += 1
+            self._buffer = self._buffer[match.end():]
+        self._held = True
 
     async def _append(self, text):
         if text and await self.publish(text):
@@ -71,17 +127,24 @@ class GuardedStream:
         if self._finalized:
             return self.published
         self._finalized = True
+        self.prefix_only = False
         if not self.published:
             await self._append(verified)
-        elif verified.startswith(self.published):
-            await self._append(verified[len(self.published):])
-        elif verified.startswith(self.published.rstrip()):
-            tail = verified[len(self.published.rstrip()):]
-            if tail:
-                await self._append(tail)
+            return self.published
+        tail = verified
+        opening = ' '.join(self.published.split()).casefold()
+        if ' '.join(verified.split()).casefold().startswith(opening):
+            words = list(re.finditer(r'\S+', verified))
+            tail = verified[words[len(self.published.split()) - 1].end():]
         else:
-            sep = '' if self.published.endswith('\n') else '\n'
-            await self._append(sep + verified)
+            for _ in range(_OPENING_UNITS):
+                match = _OPENING_BOUNDARY.search(tail)
+                head = tail[:match.end()] if match else ''
+                if not head.strip() or _OPENING_CLAIM.search(head) or _OPENING_PREAMBLE.search(head):
+                    break
+                tail = tail[match.end():]
+        if tail.strip():
+            await self._append(('' if self.published[-1].isspace() else ' ') + tail.lstrip())
         return self.published
 
 

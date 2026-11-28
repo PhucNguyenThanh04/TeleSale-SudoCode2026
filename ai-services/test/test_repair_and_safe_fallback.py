@@ -149,7 +149,7 @@ def test_build_runtime_enables_two_repairs_and_safe_fallback():
     assert runtime.nodes.max_repair_attempts == 1
     assert runtime.nodes.safe_fallback_on_rejection is True
     assert runtime.nodes.semantic_review_enabled is True
-    assert runtime.progressive_streaming is False
+    assert runtime.progressive_streaming is True
 
 
 def test_grounding_review_unavailable_preserves_the_valid_draft_without_repair():

@@ -75,7 +75,8 @@ def test_current_request_reaches_model_before_any_business_action(text):
             result = await node.run_agent(state)
         assert agent.response.await_count == 1
         assert agent.response.await_args.args[0]['messages'][-1].content == text
-        assert not gateway.invoke.called
+        assert {call.args[0] for call in gateway.invoke.await_args_list} <= {
+            'catalog.search', 'pricing.get_quote', 'inventory.check'}
         assert result['agent_draft'] == 'Em đang trao đổi yêu cầu hiện tại với mình ạ.'
     asyncio.run(run())
 

@@ -17,11 +17,13 @@ def test_progressive_draft_waits_for_whole_answer_review(prefix):
         current = state('Giá Aster bao nhiêu?')
         current['tool_calls'] = [catalog(), quote()]
         await stream.feed(AIMessageChunk(content=prefix, id='draft'), current)
-        assert not sink.called
+        early = ''.join(call.args[0] for call in sink.await_args_list)
+        assert early in ('', prefix) and not any(ch.isdigit() for ch in early)
         final = 'Em cần kiểm tra lại thông tin trước khi xác nhận.'
         current['verified_answer'] = final
-        assert await stream.finish(final, current) == final
-        assert ''.join(call.args[0] for call in sink.await_args_list) == final
+        delivered = await stream.finish(final, current)
+        assert delivered == (early + final if early else final)
+        assert ''.join(call.args[0] for call in sink.await_args_list) == delivered
     asyncio.run(run())
 
 

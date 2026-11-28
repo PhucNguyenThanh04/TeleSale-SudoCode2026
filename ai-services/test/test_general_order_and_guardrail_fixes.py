@@ -598,12 +598,12 @@ def test_progressive_stream_finish_publishes_repaired_answer_after_greeting_pref
         stream = GuardedStream(sink, progressive=True)
         st = _base_state("Giá sản phẩm Mẫu A hôm nay thế nào?")
         await stream.feed(AIMessageChunk(content="Dạ em chào anh. ", id="m1"), st)
-        assert emitted == []
         await stream.feed(AIMessageChunk(content="Giá là 9.999.000đ. ", id="m1"), st)
         st["verified_answer"] = "Sản phẩm Mẫu A hiện có giá 1.800.000đ."
+        assert emitted == ["Dạ em chào anh. "]
         final = await stream.finish(st["verified_answer"], st)
-        assert "1.800.000đ" in final
-        assert emitted == [st["verified_answer"]]
+        assert final == "Dạ em chào anh. Sản phẩm Mẫu A hiện có giá 1.800.000đ."
+        assert "9.999.000" not in "".join(emitted)
 
     asyncio.run(run())
 

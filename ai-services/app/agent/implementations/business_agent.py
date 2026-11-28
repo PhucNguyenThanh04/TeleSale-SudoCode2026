@@ -347,7 +347,7 @@ class BusinessTools:
     def _prepare_read_locked(self, name: str, proposed: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         from app.agent.harness.streaming import active_stream
         stream = active_stream.get()
-        if stream is not None and stream.published:
+        if stream is not None and stream.published and not getattr(stream, 'prefix_only', False):
             return 'done', {'error': 'answer_already_started'}
         raw = dict(proposed)
         if name not in ALLOWED_TOOLS:
@@ -448,7 +448,7 @@ class BusinessTools:
     async def _invoke_locked(self, name: str, proposed: dict[str, Any]) -> dict[str, Any]:
         from app.agent.harness.streaming import active_stream
         stream = active_stream.get()
-        if stream is not None and stream.published:
+        if stream is not None and stream.published and not getattr(stream, 'prefix_only', False):
             return {'error': 'answer_already_started'}
         raw = dict(proposed)
         if name not in ALLOWED_TOOLS:
