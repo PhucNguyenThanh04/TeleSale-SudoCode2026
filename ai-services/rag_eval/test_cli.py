@@ -52,3 +52,44 @@ def test_retrieval_configuration_does_not_require_generator_credentials(monkeypa
     settings = adapters.RetrievalSettings(_env_file=None,
         mcp_knowledge_url='http://localhost:8014/mcp', mcp_internal_token='offline')
     assert settings.mcp_knowledge_url.endswith('/mcp')
+
+
+def test_retrieval_uses_submission_token_and_port(tmp_path, monkeypatch):
+    from rag_eval import adapters
+
+    env_file = tmp_path / '.env'
+    env_file.write_text('MCP_INTERNAL_TOKEN=offline-token\nSUBMISSION_MCP_KNOWLEDGE_PORT=19014\n'
+                        'KNOWLEDGE_POLICY_CONFIG_FILE=/missing/policy.json\n')
+    for key in ('MCP_INTERNAL_TOKEN', 'MCP_KNOWLEDGE_URL', 'SUBMISSION_MCP_KNOWLEDGE_PORT',
+                'KNOWLEDGE_POLICY_CONFIG_FILE'):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setattr(adapters, 'SUBMISSION_ENV', env_file, raising=False)
+    settings = adapters.RetrievalSettings(_env_file=None)
+    assert settings.mcp_knowledge_url == 'http://127.0.0.1:19014/mcp'
+    assert settings.mcp_internal_token.get_secret_value() == 'offline-token'
+    assert settings.knowledge_policy_config_file is None
+
+
+def test_judge_uses_generator_connection_by_default(monkeypatch):
+    from pydantic import ValidationError
+
+    from app import configs
+    from rag_eval.judging import JudgeSettings
+
+    for key in ('RAG_EVAL_JUDGE_MODEL', 'RAG_EVAL_JUDGE_API_KEY', 'RAG_EVAL_JUDGE_BASE_URL'):
+        monkeypatch.delenv(key, raising=False)
+    generator = configs.Settings(_env_file=None, llm_model='test-model',
+                                 llm_api_key='offline-key', llm_base_url='https://generator.example/v1')
+    monkeypatch.setattr(configs, 'get_settings', lambda: generator)
+    judge = JudgeSettings(_env_file=None)
+    assert judge.model == 'test-model'
+    assert judge.api_key.get_secret_value() == 'offline-key'
+    assert judge.base_url == 'https://generator.example/v1'
+
+    dedicated = JudgeSettings(_env_file=None, model='other-model', api_key='other-key')
+    assert dedicated.base_url == 'https://api.openai.com/v1'
+    assert dedicated.api_key.get_secret_value() == 'other-key'
+
+    monkeypatch.setenv('RAG_EVAL_JUDGE_BASE_URL', 'https://other.example/v1')
+    with pytest.raises(ValidationError):
+        JudgeSettings(_env_file=None)

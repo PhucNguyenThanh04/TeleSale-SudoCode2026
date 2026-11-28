@@ -83,16 +83,15 @@ Model ASR được tải ở lần nhận dạng đầu tiên. Khi chạy bộ k
 
 ### RAG
 
-Quay lại `.venv` ở mục 1 để chấm lại trace và nhãn đã lưu. Kết quả nằm ở `results-submission/rag-replay/report.md`. Đổi `rag-replay` nếu thư mục đầu ra đã tồn tại. [Báo cáo RAG đã lưu](results-rag/e2e-score-03/report.md)
+Dùng `.venv` ở mục 1. Từ thư mục gốc repo, chạy `cd ai-services` rồi chọn một trong hai cách dưới. Mỗi lần chạy dùng thư mục đầu ra mới.
+
+**Chấm lại kết quả đã lưu.** Báo cáo mới nằm ở `results-submission/rag-replay/report.md`. [Báo cáo RAG đã lưu](results-rag/e2e-score-03/report.md)
 
 ```sh
-cd ai-services
 python -m rag_eval score --run ../results-rag/e2e-02 --judgments ../results-rag/e2e-judge-02 --human-labels ../results-rag/human_labels-e2e-02.json --out ../results-submission/rag-replay
 ```
 
-Để chạy RAG mới, giữ các dịch vụ ở mục 1 đang chạy. Trong `ai-services/.env`, đặt `MCP_KNOWLEDGE_URL=http://127.0.0.1:18014/mcp` theo cổng MCP Knowledge trên máy, sao chép `MCP_INTERNAL_TOKEN` từ `.env` gốc và điền `RAG_EVAL_JUDGE_MODEL`, `RAG_EVAL_JUDGE_API_KEY` cho model chấm. Đặt thêm `RAG_EVAL_JUDGE_BASE_URL` nếu dùng endpoint chấm riêng. Model sinh câu trả lời lấy cấu hình `LLM_*` từ `.env` gốc.
-
-Chạy tiếp từ `ai-services/` với các thư mục đầu ra chưa tồn tại. Hai lệnh `run` và `judge` gọi dịch vụ model.
+**Chạy RAG mới.** Giữ các dịch vụ ở mục 1 đang chạy. RAG dùng cấu hình MCP và model từ `.env` gốc. Hai lệnh `run` và `judge` gọi dịch vụ model.
 
 ```sh
 python -m pip install -r rag_eval/requirements.txt

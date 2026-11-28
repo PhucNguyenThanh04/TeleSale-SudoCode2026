@@ -5,7 +5,7 @@ import pytest
 
 from rag_eval import dataset
 
-BTC = Path(__file__).resolve().parents[3] / 'BTC-Data-Vong1-TEAMS'
+BTC = Path(__file__).resolve().parents[2] / 'BTC-Data-Vong1-TEAMS'
 
 
 def test_btc_cases_keep_labels_out_of_runtime_inputs():
