@@ -605,8 +605,8 @@ _INACTIVE_DISCOUNT_CLAUSE = re.compile(
 _BUDGET_REFERENCE_CUE = re.compile(r"\b(?:ngan sach|muc chi|tran|toi da|chap nhan|du kien|kha nang chi)\b")
 _AGGREGATE_CUE = re.compile(r"\b(?:tong|cong|ca hai|ca ba|hai chiec|ba chiec|hai mon|ba mon|hai may|ba may|moi chiec)\b")
 _DIFFERENCE_CUE = re.compile(r"\b(?:vuot|chenh|tiet kiem|thua|du ra)\b")
-_BUDGET_COMPARISON = re.compile(r"\b(?:vuot|nam trong|vua voi|thap hon|cao hon|duoi muc|tren muc)\b")
-_BUDGET_EQUATED = re.compile(r"\b(?:chinh la|bang|dung voi|ban theo|khong co|chua co|khong tim thay|chi)\b")
+_BUDGET_COMPARISON = re.compile(r"\b(?:vuot|nam trong|vua voi|thap hon|cao hon|duoi|so voi|tren muc)\b")
+_BUDGET_EQUATED = re.compile(r"\b(?:chinh la|bang|dung voi|ban theo|khong co|chua co|khong tim thay|chi con)\b")
 
 
 def _budget_reference(folded: str) -> bool:

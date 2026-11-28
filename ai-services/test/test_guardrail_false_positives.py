@@ -251,3 +251,9 @@ def test_two_products_priced_in_one_clause_bind_separately():
     assert check_answer(answer, calls, "Hai mẫu này giá bao nhiêu?")[1] is None
     swapped = "Ghế ngồi ô tô Chicco có giá là 3.490.000 đồng và xe đẩy Joie Pact có giá là 4.990.000 đồng."
     assert check_answer(swapped, calls, "Hai mẫu này giá bao nhiêu?")[1] == 'price_without_quote'
+
+
+def test_budget_owned_by_customer_pronoun_is_not_an_equated_price():
+    answer = "Vì mức giá này vượt quá ngân sách tối đa 2.500.000 đồng cho cả hai chiếc mà chị đưa ra, chị xem lại giúp em."
+    assert check_answer(answer, _FANS, "Em tính tổng hai chiếc giúp chị.",
+                        budget_text="Ngân sách tối đa 2,5 triệu cho cả hai chiếc.")[1] is None
