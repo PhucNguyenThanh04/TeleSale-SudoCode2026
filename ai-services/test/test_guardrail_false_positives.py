@@ -208,3 +208,46 @@ def test_follow_up_turn_keeps_prior_order_status_evidence():
     assert check_grounding(answer, calls) is None
     failed = {**_STATUS_LOOKUP, "customer_id": "C001", "session_id": "S1", "result": {"error": "not_found"}}
     assert build_commerce_evidence({**state, "session_tool_calls": [failed]}) == []
+
+
+def _quote(sku, final, qty=1):
+    return {'name': 'pricing.get_quote', 'args': {'sku': sku, 'qty': qty, 'on': '2026-10-15'},
+            'result': {'sku': sku, 'list_price_vnd': final, 'final_price_vnd': final, 'applied_promos': []}}
+
+
+def _catalog(*items):
+    return {'name': 'catalog.search', 'args': {'query': 'x'},
+            'result': {'items': [{'sku': sku, 'name': name, 'list_price_vnd': price, 'variants': []}
+                                 for sku, name, price in items]}}
+
+
+_FANS = [_catalog(('SKU-FAN-SEN', 'Quạt đứng Senko TS16', 590000)), _quote('SKU-FAN-SEN', 590000)]
+
+
+@pytest.mark.parametrize("answer", [
+    "Giá cuối cho một chiếc quạt Senko TS16 là 590.000 đồng, nên tổng cho hai chiếc là 1.180.000 đồng.",
+    "Tổng hai chiếc quạt Senko TS16 là 1.180.000 đồng, nằm trong ngân sách tối đa 2.500.000 đồng chị đã nêu.",
+    "Tổng hai chiếc quạt Senko TS16 là 1.180.000 đồng, thấp hơn ngân sách 2.500.000 đồng là 1.320.000 đồng tiền chênh.",
+])
+def test_quote_derived_totals_and_stated_budget_are_grounded(answer):
+    assert check_answer(answer, _FANS, "Em tính tổng hai chiếc giúp chị.",
+                        budget_text="Ngân sách tối đa 2,5 triệu cho cả hai chiếc.")[1] is None
+
+
+@pytest.mark.parametrize("answer", [
+    "Tổng hai chiếc quạt Senko TS16 là 1.200.000 đồng.",
+    "Quạt Senko TS16 có giá 2.500.000 đồng, nằm trong ngân sách tối đa 2.500.000 đồng.",
+    "Ngân sách 2.500.000 đồng chính là giá quạt Senko TS16.",
+])
+def test_unquoted_amounts_still_rejected_next_to_budget(answer):
+    assert check_answer(answer, _FANS, "Em tính tổng hai chiếc giúp chị.",
+                        budget_text="Ngân sách tối đa 2,5 triệu cho cả hai chiếc.")[1] == 'price_without_quote'
+
+
+def test_two_products_priced_in_one_clause_bind_separately():
+    calls = [_catalog(('SKU-MB-CAR', 'Ghế ngồi ô tô Chicco', 4990000), ('SKU-MB-STR1', 'Xe đẩy Joie Pact', 3490000)),
+             _quote('SKU-MB-CAR', 4990000), _quote('SKU-MB-STR1', 3490000)]
+    answer = "Ghế ngồi ô tô Chicco có giá là 4.990.000 đồng và xe đẩy Joie Pact có giá là 3.490.000 đồng."
+    assert check_answer(answer, calls, "Hai mẫu này giá bao nhiêu?")[1] is None
+    swapped = "Ghế ngồi ô tô Chicco có giá là 3.490.000 đồng và xe đẩy Joie Pact có giá là 4.990.000 đồng."
+    assert check_answer(swapped, calls, "Hai mẫu này giá bao nhiêu?")[1] == 'price_without_quote'

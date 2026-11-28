@@ -40,6 +40,12 @@ def _answer_text(message) -> str:
                    if isinstance(block, dict) and block.get("type") == "text").strip()
 
 
+def _budget_text(state) -> str:
+    turns = [*(state.get('history') or []), *(state.get('customer_statements') or [])]
+    return ' '.join(turn['customer'] for turn in turns
+                    if isinstance(turn, dict) and isinstance(turn.get('customer'), str))
+
+
 def _claim_focus(state):
     from app.mcp_servers.mcp_shared.commerce_entities import resolve_claim_skus
     named = resolve_claim_skus(state.get('safe_text', ''), build_commerce_evidence(state))
@@ -252,7 +258,8 @@ class AgentNodes(SessionNodes):
                     and re.search(r'đã\s+(?:lên|tạo|đặt|chốt)\s+đơn', answer, re.I)):
                 return '', 'order_selection_mismatch'
             if self.guardrails_enabled:
-                answer, reason = check_answer(answer, calls, state["safe_text"], focus_sku=_claim_focus(model_state))
+                answer, reason = check_answer(answer, calls, state["safe_text"], focus_sku=_claim_focus(model_state),
+                                              budget_text=_budget_text(model_state))
             else:
                 log_event(state, 'verify', 'answer_check_disabled', reason='configured_disabled')
                 reason = check_grounding(answer, calls)
@@ -476,7 +483,8 @@ class AgentNodes(SessionNodes):
                 candidate_fb = _contextual_safe_fallback(model_state, calls, last_reason)
                 for fb_text in (candidate_fb, SAFE_VERIFICATION_FALLBACK):
                     fb_answer, fb_reason = (
-                        check_answer(fb_text, calls, state["safe_text"], focus_sku=_claim_focus(model_state))
+                        check_answer(fb_text, calls, state["safe_text"], focus_sku=_claim_focus(model_state),
+                                     budget_text=_budget_text(model_state))
                         if self.guardrails_enabled else (fb_text, check_grounding(fb_text, calls))
                     )
                     if fb_reason is None and fb_answer:

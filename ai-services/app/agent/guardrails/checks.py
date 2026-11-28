@@ -602,12 +602,73 @@ _INACTIVE_DISCOUNT_CLAUSE = re.compile(
 )
 
 
+_BUDGET_REFERENCE_CUE = re.compile(r"\b(?:ngan sach|muc chi|tran|toi da|chap nhan|du kien|kha nang chi)\b")
+_AGGREGATE_CUE = re.compile(r"\b(?:tong|cong|ca hai|ca ba|hai chiec|ba chiec|hai mon|ba mon|hai may|ba may|moi chiec)\b")
+_DIFFERENCE_CUE = re.compile(r"\b(?:vuot|chenh|tiet kiem|thua|du ra)\b")
+_BUDGET_COMPARISON = re.compile(r"\b(?:vuot|nam trong|vua voi|thap hon|cao hon|duoi muc|tren muc)\b")
+_BUDGET_EQUATED = re.compile(r"\b(?:chinh la|bang|dung voi|ban theo|khong co|chua co|khong tim thay|chi)\b")
+
+
+def _budget_reference(folded: str) -> bool:
+    cue = _BUDGET_REFERENCE_CUE.search(folded)
+    digit = re.search(r"\d", folded)
+    return bool(cue and digit and cue.start() < digit.start()
+                and _BUDGET_COMPARISON.search(folded) and not _BUDGET_EQUATED.search(folded))
+
+
+def _unit_quote_finals(successful: list[dict[str, Any]]) -> set[int]:
+    return {call['result']['final_price_vnd'] for call in successful
+            if call.get('name') == 'pricing.get_quote'
+            and type(call.get('result', {}).get('final_price_vnd')) is int}
+
+
+def _derived_quote_amounts(finals: set[int]) -> set[int]:
+    from itertools import combinations
+    multiples = {f * k for f in finals for k in range(1, 6)}
+    derived = set(multiples)
+    pool = sorted(finals)[:6]
+    for size in range(2, min(4, len(pool)) + 1):
+        derived.update(sum(combo) for combo in combinations(pool, size))
+    return derived
+
+
+def _reference_amounts_only(clause: str, claims: list[tuple[int, str, bool]], budgets: set[int],
+                            derived: set[int]) -> list[tuple[int, str, bool]]:
+    folded = _fold_text(clause)
+    allowed: set[int] = set()
+    if budgets and _budget_reference(folded):
+        allowed |= budgets
+    if derived and _AGGREGATE_CUE.search(folded):
+        allowed |= derived
+    if budgets and derived and _DIFFERENCE_CUE.search(folded):
+        allowed |= {abs(budget - amount) for budget in budgets for amount in derived}
+    return [claim for claim in claims if not (claim[1] == 'price' and claim[0] in allowed)]
+
+
+def _strip_budget_clauses(candidate: str, budgets: set[int]) -> str:
+    if not budgets:
+        return candidate
+    kept = []
+    for clause in commercial_clauses(candidate):
+        claims = _money_claims(clause)
+        if claims and not _reference_amounts_only(clause, claims, budgets, set()):
+            continue
+        kept.append(clause)
+    return '; '.join(kept)
+
+
 def _money_evidenced(candidate: str, successful: list[dict[str, Any]], *,
                      focus_sku: str | None = None,
                      policy_values: set[int] | None = None,
-                     customer_text: str = "") -> bool:
+                     customer_text: str = "",
+                     budget_amounts: set[int] | None = None) -> bool:
     from app.mcp_servers.mcp_shared.basket import basket_money_evidenced
     from app.mcp_servers.mcp_shared.commerce_entities import resolve_claim_skus
+    budgets = set(budget_amounts or ())
+    derived = _derived_quote_amounts(_unit_quote_finals(successful))
+    candidate = _strip_budget_clauses(candidate, budgets)
+    if not _money_claims(candidate):
+        return True
     previews = [call for call in successful if call.get('name') == 'order.preview_update'
                 and call.get('result', {}).get('status') == 'preview' and call['result'].get('estimate') is True]
     if previews:
@@ -657,8 +718,8 @@ def _money_evidenced(candidate: str, successful: list[dict[str, Any]], *,
             clauses.append(raw_clause)
             continue
         initial_bound = resolve_claim_skus(raw_clause, successful, focus_sku=None)
-        if len(initial_bound & quotes.keys()) > 1 and "," in raw_clause:
-            parts = [p.strip() for p in re.split(r",\s+(?=[A-ZĐa-zđ])", raw_clause) if p.strip()]
+        if len(initial_bound & quotes.keys()) > 1 and re.search(r",|\svà\s", raw_clause):
+            parts = [p.strip() for p in re.split(r",\s+(?=[A-ZĐa-zđ])|\s+và\s+", raw_clause) if p.strip()]
             if len(parts) > 1 and all(_money_claims(p) for p in parts):
                 clauses.extend(parts)
                 continue
@@ -681,6 +742,9 @@ def _money_evidenced(candidate: str, successful: list[dict[str, Any]], *,
             if not (clause_policy and c[0] in policy_values)
             and not (c[1] == "discount" and (c[2] or clause_inactive_discount) and c[0] in customer_amounts)
         ]
+        if not active_claims:
+            continue
+        active_claims = _reference_amounts_only(clause, active_claims, budgets, derived)
         if not active_claims:
             continue
         bound = resolve_claim_skus(clause, successful, focus_sku=focus_sku)
@@ -787,7 +851,8 @@ def _catalog_budget_repetition_evidenced(candidate: str, customer_text: str,
 
 
 def check_answer(candidate: str, tool_calls: list[dict[str, Any]],
-                 customer_text: str = "", *, focus_sku: str | None = None) -> tuple[str, str | None]:
+                 customer_text: str = "", *, focus_sku: str | None = None,
+                 budget_text: str = "") -> tuple[str, str | None]:
     if not candidate.strip():
         return FALLBACK, "empty_answer"
     answer = candidate
@@ -862,7 +927,9 @@ def check_answer(candidate: str, tool_calls: list[dict[str, Any]],
         )
     if money_claims and not (_money_evidenced(money_candidate, successful, focus_sku=focus_sku,
                                               policy_values=(policy_values if policy_chunks else None),
-                                              customer_text=customer_text) or
+                                              customer_text=customer_text,
+                                              budget_amounts=customer_budget_amounts(
+                                                  f"{budget_text} {customer_text}")) or
                              exact_policy_quote or
                              mixed_policy_and_quote or
                              policy_claim and not re.search(r"(?i)\bgiá(?:\s+bán)?\b", candidate)
