@@ -91,15 +91,19 @@ class GuardedStream:
 
     async def feed(self, chunk, state):
         self.state = state
-        if not self.progressive or self._held or self._disconnected or self._finalized:
-            return
-        if getattr(chunk, 'tool_calls', None) or getattr(chunk, 'tool_call_chunks', None):
-            self._buffer = ''
+        if not self.progressive or self._disconnected or self._finalized:
             return
         msg_id = getattr(chunk, 'id', None)
         if msg_id is not None and msg_id != self._message_id:
             self._buffer = ''
             self._message_id = msg_id
+            if not self.published:
+                self._held = False
+        if self._held:
+            return
+        if getattr(chunk, 'tool_calls', None) or getattr(chunk, 'tool_call_chunks', None):
+            self._buffer = ''
+            return
         self._buffer += _chunk_text(chunk)
         while self._units < _OPENING_UNITS:
             match = _OPENING_BOUNDARY.search(self._buffer)
@@ -143,8 +147,11 @@ class GuardedStream:
                 if not head.strip() or _OPENING_CLAIM.search(head) or _OPENING_PREAMBLE.search(head):
                     break
                 tail = tail[match.end():]
-        if tail.strip():
-            await self._append(('' if self.published[-1].isspace() else ' ') + tail.lstrip())
+        tail = tail.lstrip()
+        if tail and self.published.rstrip().endswith(',') and re.match(r'(?:Em|Mình|Dạ|Vâng)\b', tail):
+            tail = tail[0].lower() + tail[1:]
+        if tail:
+            await self._append(('' if self.published[-1].isspace() else ' ') + tail)
         return self.published
 
 
