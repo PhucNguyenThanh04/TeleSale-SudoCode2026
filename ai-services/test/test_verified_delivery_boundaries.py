@@ -71,7 +71,7 @@ def test_fallback_may_name_the_product_explicitly_requested_by_customer():
 @pytest.mark.parametrize('parts,early', [
     (['Dạ chị, ', 'em kiểm tra rồi.'], 'Dạ chị, '),
     (['Dạ đúng rồi anh, ', 'để bảo mật thông tin, '], ''),
-    (['Dạ, để em kiểm tra. '], ''),
+    (['Dạ, để em kiểm tra. '], 'Dạ, '),
 ])
 def test_only_short_address_opening_streams_and_fallback_stays_whole(parts, early):
     async def run():
