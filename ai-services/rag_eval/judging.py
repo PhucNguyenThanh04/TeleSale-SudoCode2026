@@ -4,7 +4,7 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, SecretStr
+from pydantic import BaseModel, ConfigDict, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from rag_eval.runner import digest, seal, separate_output, sha256
@@ -48,6 +48,17 @@ class JudgeSettings(BaseSettings):
     base_url: str = 'https://api.openai.com/v1'
     timeout_seconds: float = 90
     max_tokens: int = 2048
+
+    @model_validator(mode='before')
+    @classmethod
+    def generator_connection_defaults(cls, values):
+        if any(key in values for key in ('model', 'api_key', 'base_url')):
+            return values
+        from app.configs import get_settings
+
+        settings = get_settings()
+        return {**values, 'model': settings.llm_model, 'api_key': settings.llm_api_key,
+                'base_url': str(settings.llm_base_url)}
 
 
 class RagasJudge:

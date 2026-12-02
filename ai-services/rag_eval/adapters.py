@@ -1,12 +1,16 @@
 import asyncio
 import json
+import os
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from dotenv import dotenv_values
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from rag_eval.runner import digest
+
+SUBMISSION_ENV = Path(__file__).resolve().parents[2] / '.env'
 
 GENERATION_PROMPT = '''Bạn là trợ lý tư vấn của shop trong phép thử RAG độc lập.
 Chỉ trả lời theo evidence và kết quả tool được cung cấp; không dùng kiến thức
@@ -27,6 +31,19 @@ class RetrievalSettings(BaseSettings):
     mcp_internal_token: SecretStr
     knowledge_release_id: str | None = None
     knowledge_policy_config_file: Path | None = None
+
+    @model_validator(mode='before')
+    @classmethod
+    def submission_defaults(cls, values):
+        if 'mcp_knowledge_url' in values and 'mcp_internal_token' in values:
+            return values
+        submission = dotenv_values(SUBMISSION_ENV, interpolate=False)
+        port = os.getenv('SUBMISSION_MCP_KNOWLEDGE_PORT') or submission.get('SUBMISSION_MCP_KNOWLEDGE_PORT') or '18014'
+        return {
+            'mcp_knowledge_url': f'http://127.0.0.1:{port}/mcp',
+            'mcp_internal_token': submission.get('MCP_INTERNAL_TOKEN'),
+            **values,
+        }
 
 
 class MCPRetriever:
