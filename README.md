@@ -2,6 +2,8 @@
 
 Trợ lý telesale tiếng Việt qua chat và thoại, có bộ nhớ giữa các cuộc gọi.
 
+[Bộ tài liệu bảo vệ dự án Sudo Code 2026](docs/bao-ve-du-an/README.md): kiến trúc, mã nguồn, đánh giá, demo, bài thuyết trình, slide và câu hỏi phản biện.
+
 ## 1. Cài đặt và chạy
 
 Dùng Python 3.12 và Docker Compose 2.20 trở lên. Chạy từ thư mục gốc repo, nơi đã có [gói dữ liệu BTC](BTC-Data-Vong1-TEAMS/README.md).
